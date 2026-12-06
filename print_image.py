@@ -112,6 +112,7 @@ def core_print_image(
     align_param="left",
     target_width_mm=None,
     target_height_mm=None,
+    rotate=0,
     printer=None,
     raw_mode=False
 ):
@@ -136,6 +137,13 @@ def core_print_image(
         printer_utils.reset_formatting(printer)
 
         img = _open_image(image_input)
+        
+        if rotate:
+            img = img.rotate(
+                -rotate,
+                expand=True,
+            )
+        
         orig_width, orig_height = img.size
         aspect_ratio = orig_height / orig_width if orig_width else 1.0
 
@@ -222,6 +230,7 @@ def print_image_cmd(
     scale_width=None,
     width_mm=None,
     height_mm=None,
+    rotate=0,
     align="left",
     spacing=0,
     printer=None,
@@ -254,6 +263,7 @@ def print_image_cmd(
                 scale_width_percentage=scale_width,
                 target_width_mm=width_mm,
                 target_height_mm=height_mm,
+                rotate=rotate,
                 align_param=align,
                 printer=printer,
                 raw_mode=raw,
@@ -264,6 +274,7 @@ def print_image_cmd(
                 scale_width_percentage=scale_width,
                 target_width_mm=width_mm,
                 target_height_mm=height_mm,
+                rotate=rotate,
                 align_param=align,
                 printer=printer,
                 raw_mode=raw,  
@@ -284,21 +295,23 @@ def main(argv=None):
     parser.add_argument( "--scale", type=int, help="Scale image width as percentage of printer width (1–100)")
     parser.add_argument( "--width-mm", type=float, help="Target width in millimeters")
     parser.add_argument( "--height-mm", type=float, help="Target height in millimeters")
+    parser.add_argument("-r","--rotate", type=int, default=0, help="Rotate image before printing (degrees)")
     parser.add_argument( "--align", choices=["left", "center", "right"], default="center")
     parser.add_argument( "--spacing", type=int, default=0, help="Spacing between multiple images")
     parser.add_argument(
-        "-r", "--raw",
+        "--raw",
         action="store_true",
         help="Enable raw ESC/POS raster mode"
     )
     
     args = parser.parse_args(argv)
-
+    
     print_image_cmd(
         image_paths=args.image,
         scale_width=args.scale,
         width_mm=args.width_mm,
         height_mm=args.height_mm,
+        rotate=args.rotate,
         align=args.align,
         spacing=args.spacing,
         raw=args.raw
