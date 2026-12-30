@@ -951,13 +951,14 @@ class AstPrinter:
 
 def render_markdown(md_text):
     
-    print(
-        "MARKDOWN INPUT:",
-        repr(md_text[:300]),
-        "LENGTH:",
-        len(md_text),
-        file=sys.stderr
-    )
+    if(DEBUG_AST):
+        print(
+            "MARKDOWN INPUT:",
+            repr(md_text[:300]),
+            "LENGTH:",
+            len(md_text),
+            file=sys.stderr
+        )
 
     printer = EscPosPrinter()
     renderer = AstPrinter(printer)

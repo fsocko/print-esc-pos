@@ -56,4 +56,29 @@ Text after the image should be left aligned.
 
 [barcode:123456789012:EAN13]
 
+
+## Additional command tests
+
+ASCII art, rendered as a block without Markdown wrapping:
+
+[ascii:HI]
+
+[ascii:font=mini:OK]
+
+[invert:[ascii:font=small:ON]]
+
+[center:[ascii:font=mini:HI]]
+
+Image rotation (clockwise):
+
+[print_image:smile.png scale=30 rotate=90 align=center]
+
+Text after rotated image should be left aligned.
+
+Embedded base64 PNG image:
+
+[print_image_base64:iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAAnUlEQVR42u2XwQrAIAxDzej//3J3EGSMUU2trox58lQeaRMrVLWkOqmAVPUoyY4kkQpAvaRT6Ae6dOd9IACVxmCS/cLY7pHNPep6WZIIswOIEqY/1LYXKGGoyJVuUTbB2R6NAtVyzagj1X094mZoHGtSGG6obawQYTwue8SKEsZv+xtW+OrizKGGFb5FTT2uK3Y6iUrCzy5oyPYNOgE5a1pEk2XJtwAAAABJRU5ErkJggg== scale=30 align=center]
+
+Text after embedded image should be left aligned.
+
 End of demo.

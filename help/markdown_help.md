@@ -114,4 +114,5 @@ CURRENT LIMITATIONS / TODO
 
 
 - TODO
-  In some cases, I think table alignment etc may be broken
+  - In some cases, I think table alignment etc may be broken
+  - Integrate font renderer?
