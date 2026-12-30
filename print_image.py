@@ -214,7 +214,11 @@ def core_print_image(
             printer._raw(raster)
         else:
             printer.image(img, impl='bitImageRaster')
-
+        
+        # Finish the image's print line
+        printer._raw(b"\n")
+        # Restore left alignment explicitly
+        printer._raw(b"\x1b\x61\x00")
         return True
 
     except Exception:
@@ -249,8 +253,12 @@ def print_image_cmd(
         printer = printer_utils.find_printer(verbose=False)
 
     # normalize paths
-    if isinstance(image_paths, str):
+    if isinstance(image_paths, Image.Image):
+        image_paths = [image_paths]
+    elif isinstance(image_paths, str):
         image_paths = image_paths.split("|")
+    else:
+        image_paths = list(image_paths)
 
     try:
         # ---- isolate from previous text ----
@@ -283,9 +291,8 @@ def print_image_cmd(
         # ---- isolate after image ----
         printer.text("\n\n")
 
-    except Exception as e:
-        printer_utils.reset_printer()
-        raise RuntimeError(f"Failed to print image(s): {e}")
+    except Exception:
+        raise
     
     
 def main(argv=None):

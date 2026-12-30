@@ -12,8 +12,7 @@ STANDARD MARKDOWN
   Links                 Text and URL
   Code blocks           Fenced code
   Horizontal rules      ---
-  Paragraphs            Blank lines and line breaks preserved
-
+  Paragraphs            Source line breaks and blank lines preserved
 
 CUSTOM TEXT STYLES
 ------------------
@@ -22,11 +21,28 @@ CUSTOM TEXT STYLES
   [underline:TEXT]      Single underline
   [underline2:TEXT]     Double underline
   [font_b:TEXT]         Alternate, smaller printer font
+  [size:WxH:TEXT]       Character scaling, W and H from 1 to 8
 
-  Styles may be nested:
-
+  Examples:
+    [size:2x2:IMPORTANT]
+    [size:2x1:Wide text]
+    [size:1x2:Tall text]
     [underline:Hello [invert:world] again]
 
+  Styles may be nested. Font B and scaled text may require
+  adjusted wrapping; Font B character capacity is not yet measured.
+
+ALIGNMENT
+---------
+  [left:TEXT]           Left-align a complete line
+  [center:TEXT]         Center a complete line
+  [right:TEXT]          Right-align a complete line
+
+  Example:
+    [center:[size:2x2:IMPORTANT]]
+
+  Alignment commands should occupy their own line.
+  Previous alignment is restored afterward.
 
 SPECIAL COMMANDS
 ----------------
@@ -35,35 +51,38 @@ SPECIAL COMMANDS
   [barcode:CODE:TYPE]   Barcode with specified symbology
 
   Examples:
-
     [qrcode:https://example.com]
     [barcode:123456789012:EAN13]
 
-
 IMAGES
 ------
-  Syntax:
-
-    [print_image:PATH OPTIONS]
+  [print_image:PATH OPTIONS]
+                        Print from file path; multiple paths may
+                        be separated by |.
+  [print_image_base64:DATA OPTIONS]
+                        Print embedded base64-encoded image data
+                        on one physical source line.
 
   Options:
-
     scale=1-100         Percentage of printer width
     width_mm=NUMBER     Target width in millimeters
     height_mm=NUMBER    Target height in millimeters
     align=POSITION      left, center or right
-    spacing=NUMBER      Spacing between images
+    spacing=NUMBER      Spacing between multiple path images
 
-  Example:
-
+  Examples:
     [print_image:logo.png scale=80 align=center]
+    [print_image_base64:BASE64_DATA scale=50 align=center]
 
+  Images should occupy their own line and not be nested in
+  text styles. Image output has line-feed isolation and
+  restores left alignment after printing.
 
-PLANNED IMPROVEMENTS
---------------------
-  - Measure Font B character width for correct wrapping.
-  - Add [size:2x2:TEXT] and other text sizes.
-  - Add line-level alignment (center, right).
-  - Integrate images into the balanced-bracket parser.
-  - Support escaped brackets in commands.
-  - Unify Markdown formatting with the style manager.
+CURRENT LIMITATIONS / TODO
+--------------------------
+  - Measure Font B character capacity and implement font-aware wrapping.
+  - Account for scaled text in wrapping calculations.
+  - Support escaped brackets in custom commands.
+  - Unify standard Markdown styling with the style-state manager.
+  - Handle custom commands split across Marko AST nodes.
+  - Validate nested image/state interactions and image size limits.

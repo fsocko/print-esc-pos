@@ -9,6 +9,10 @@ from print_text import encode_and_send_line
 from markdown_commands import parse_commands, Text, Command
 from markdown_styles import StyleManager
 from pathlib import Path
+import base64
+import binascii
+from io import BytesIO
+from PIL import Image
 
 from marko import Markdown
 from marko.ext.gfm import GFM
@@ -54,6 +58,33 @@ def analyze_decimal_columns(rows, col_count):
                     has_decimal = True
         col_info.append({"left": left_max, "right": right_max, "decimal": has_decimal})
     return col_info
+
+def decode_base64_image(encoded):
+    MAX_BYTES = 5_000_000
+
+    if len(encoded) > ((MAX_BYTES + 2) // 3) * 4:
+        raise ValueError("Embedded image exceeds 5 MB")
+
+    try:
+        data = base64.b64decode(
+            encoded,
+            validate=True
+        )
+    except (binascii.Error, ValueError) as e:
+        raise ValueError("Invalid base64 image data") from e
+
+    if len(data) > MAX_BYTES:
+        raise ValueError("Embedded image exceeds 5 MB")
+
+    try:
+        with Image.open(BytesIO(data)) as img:
+            img.load()
+            return img.copy()
+    except Exception as e:
+        raise ValueError(
+            "Embedded data is not a supported image"
+        ) from e
+
 
 # ---------------------------
 # ESC/POS Printer Wrapper
@@ -226,12 +257,20 @@ class AstPrinter:
                     self._render_command_children(parse_commands(body))
                     
                     
-            elif cmd in ("center", "right"):
+            elif cmd in ("left", "center", "right"):
                 self.p.newline()
-
                 with self.styles.apply(align=cmd):
                     self._render_command_children(node.children)
                     self.p.newline()
+                    
+            elif cmd == "print_image":
+                paths, kwargs = self._parse_print_image(content)
+                print_image_cmd(paths, printer=self.p.printer, **kwargs)
+
+            elif cmd == "print_image_base64":
+                encoded, kwargs = self._parse_print_image(content)
+                image = decode_base64_image(encoded)
+                print_image_cmd(image, printer=self.p.printer, **kwargs)
                         
     # ---------------------------
     # Plain text extractor
@@ -423,76 +462,32 @@ class AstPrinter:
 
         # --- Blocks ---
         elif t == "Paragraph":
-
-            import re
-            from print_image import print_image_cmd
-            import printer_utils
-
-            pattern = re.compile(r'\[print_image:([^\]]+)\]')
             indent_prefix = " " * self.indent_level
             first_line = True
 
             for child in node.children:
+                ct = child.__class__.__name__
 
-                if child.__class__.__name__ == "RawText":
+                if ct == "RawText":
                     text = child.children
-                    pos = 0
 
-                    for match in pattern.finditer(text):
-                        start, end = match.span()
-
-                        # ---- TEXT BEFORE IMAGE ----
-                        if start > pos:
-                            segment = text[pos:start]
-
-                            if segment:
-                                if first_line:
-                                    self.p.write(indent_prefix)
-                                    first_line = False
-                                else:
-                                    self.p.write(indent_prefix)
-
-                                self._write_text_preserving_newlines(segment)
-
-                        # ---- IMAGE ----
-                        content = match.group(1).strip()
-                        img_paths, kwargs = self._parse_print_image(content)
-
-                        self.p.newline(1)
-                        printer_utils.reset_formatting(self.p.printer)
-
-                        print_image_cmd(
-                            img_paths,
-                            printer=self.p.printer,
-                            **kwargs
-                        )
-
-                        printer_utils.reset_formatting(self.p.printer)
-                        self.p.printer._raw(b'\x1b\x40')
-                        self.p.printer.text("\n")
-                        self.p.newline(2)
-
-                        first_line = True  # reset after block
-                        pos = end
-
-                    # ---- REMAINING TEXT ----
-                    if pos < len(text):
-                        tail = text[pos:]
-                        if tail:
-                            if first_line:
+                    if text:
+                        if first_line:
+                            if indent_prefix:
                                 self.p.write(indent_prefix)
-                                first_line = False
-                            else:
-                                self.p.write(indent_prefix)
+                            first_line = False
 
-                            self._write_text_preserving_newlines(tail)
+                        self._write_text_preserving_newlines(text)
+
+                elif ct == "LineBreak":
+                    self.p.newline()
+                    first_line = True
 
                 else:
                     if first_line:
-                        self.p.write(indent_prefix)
+                        if indent_prefix:
+                            self.p.write(indent_prefix)
                         first_line = False
-                    else:
-                        self.p.write(indent_prefix)
 
                     self._node(child)
 
@@ -746,6 +741,35 @@ class AstPrinter:
 
         if DEBUG_AST:
             self._log_table(col_widths, norm_align)
+            
+    def _print_image_restoring_state(self, image, kwargs):
+        printer = self.p.printer
+
+        # Finish any preceding text
+        printer._raw(b"\n")
+
+        try:
+            print_image_cmd(
+                image,
+                printer=printer,
+                **kwargs
+            )
+        finally:
+            # Ensure alignment change happens at a line boundary
+            printer._raw(b"\n")
+
+            # Restore tracked styles
+            self.styles._apply(self.styles.state)
+
+            # Explicitly restore ESC/POS alignment
+            align = self.styles.state.get("align", "left")
+            align_code = {
+                "left": 0,
+                "center": 1,
+                "right": 2,
+            }[align]
+
+            printer._raw(bytes([0x1B, 0x61, align_code]))
 
 
 
@@ -865,7 +889,7 @@ class AstPrinter:
                 kwargs["spacing"] = int(o.split("=")[1])
 
         return img_paths, kwargs
-
+    
 # ---------------------------
 # Entry point
 # ---------------------------

@@ -10,6 +10,7 @@ class StyleManager:
         "font": "a",
         "width": 1,
         "height": 1,
+        "align": "left",
     }
 
     def __init__(self, printer):
@@ -17,21 +18,27 @@ class StyleManager:
         self.state = self.DEFAULTS.copy()
 
     def _apply(self, state):
-    # Apply ordinary styles through python-escpos
       ordinary = {
           key: value
           for key, value in state.items()
-          if key not in ("width", "height")
+          if key not in ("width", "height", "align")
       }
+
       self.printer.set(**ordinary)
-      # Apply character scaling through GS ! n
+
       width = state["width"]
       height = state["height"]
-      size_byte = ((width - 1) << 4) | (height - 1)
 
-      self.printer._raw(
-          bytes([0x1D, 0x21, size_byte])
-      )
+      size_byte = ((width - 1) << 4) | (height - 1)
+      self.printer._raw(bytes([0x1D, 0x21, size_byte]))
+
+      align_code = {
+          "left": 0,
+          "center": 1,
+          "right": 2,
+      }[state["align"]]
+
+      self.printer._raw(bytes([0x1B, 0x61, align_code]))
 
     @contextmanager
     def apply(self, **changes):

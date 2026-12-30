@@ -12,9 +12,11 @@ KNOWN_COMMANDS = {
     "underline2",
     "font_b",
     "size",
+    "left",
     "center",
     "right",
     "print_image",
+    "print_image_base64",
 }
 
 
