@@ -80,6 +80,19 @@ IMAGES
   text styles. Image output has line-feed isolation and
   restores left alignment after printing.
 
+ASCII ART
+---------
+  [ascii:TEXT]          Render FIGlet ASCII art.
+                        No wrapping or Markdown parsing.
+                        Inherits current alignment and styles.
+                        Font A only until Font B is calibrated.
+
+  Examples:
+    [ascii:HELLO]
+    [ascii:font=slant:HI]
+    [invert:[ascii:font=small:WARNING]]
+    [center:[ascii:font=mini:STATUS]]
+
 
 
 CURRENT LIMITATIONS / TODO
@@ -98,3 +111,7 @@ CURRENT LIMITATIONS / TODO
   Images:
   - Validate nested image/style-state interactions.
   - Strengthen image dimension and decoded-size limits.
+
+
+- TODO
+  In some cases, I think table alignment etc may be broken

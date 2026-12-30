@@ -13,6 +13,7 @@ import base64
 import binascii
 from io import BytesIO
 from PIL import Image
+from pyfiglet import Figlet
 
 from marko import Markdown
 from marko.ext.gfm import GFM
@@ -85,6 +86,18 @@ def decode_base64_image(encoded):
             "Embedded data is not a supported image"
         ) from e
 
+def render_ascii_art(text, max_width, font="small"):
+    figlet = Figlet(font=font, width=1000)
+
+    result = figlet.renderText(text)
+    lines = result.rstrip("\n").splitlines()
+
+    if any(len(line) > max_width for line in lines):
+        raise ValueError(
+            f"ASCII art exceeds {max_width} columns"
+        )
+
+    return lines
 
 # ---------------------------
 # ESC/POS Printer Wrapper
@@ -276,6 +289,40 @@ class AstPrinter:
                 encoded, kwargs = self._parse_print_image(content)
                 image = decode_base64_image(encoded)
                 print_image_cmd(image, printer=self.p.printer, **kwargs)
+                
+            elif cmd == "ascii":
+                argument = node.argument
+                font = "small"
+                text = argument
+
+                if argument.startswith("font="):
+                    option, separator, text = argument.partition(":")
+
+                    if not separator:
+                        raise ValueError(
+                            "Expected [ascii:font=NAME:TEXT]"
+                        )
+
+                    font = option.removeprefix("font=")
+
+                state = self.styles.state
+
+                if state["font"] != "a":
+                    raise ValueError("ASCII art currently requires Font A")
+
+                max_columns = PRINTER_CHAR_WIDTH // state["width"]
+
+                lines = render_ascii_art(
+                    text,
+                    max_width=max_columns,
+                    font=font
+                )
+
+                printer = self.p.printer
+                printer._raw(b"\n")
+
+                for line in lines:
+                    printer._raw(line.encode("ascii") + b"\n")
                         
     # ---------------------------
     # Plain text extractor

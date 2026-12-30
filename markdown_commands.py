@@ -17,6 +17,7 @@ KNOWN_COMMANDS = {
     "right",
     "print_image",
     "print_image_base64",
+    "ascii",
 }
 
 
