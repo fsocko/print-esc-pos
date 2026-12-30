@@ -69,20 +69,32 @@ IMAGES
     height_mm=NUMBER    Target height in millimeters
     align=POSITION      left, center or right
     spacing=NUMBER      Spacing between multiple path images
+    rotate=DEGREES      Rotate image clockwise before printing
 
   Examples:
     [print_image:logo.png scale=80 align=center]
     [print_image_base64:BASE64_DATA scale=50 align=center]
+    [print_image:logo.png scale=50 rotate=90 align=right]
 
   Images should occupy their own line and not be nested in
   text styles. Image output has line-feed isolation and
   restores left alignment after printing.
 
+
+
 CURRENT LIMITATIONS / TODO
 --------------------------
+  Text layout:
   - Measure Font B character capacity and implement font-aware wrapping.
   - Account for scaled text in wrapping calculations.
+  - Markdown emphasis formatting is temporarily disabled.
+  - Explicit [font_b:TEXT] remains available; wrapping may be inaccurate.
+  - Investigate bold rendering and style restoration.
+
+  Command parsing:
   - Support escaped brackets in custom commands.
-  - Unify standard Markdown styling with the style-state manager.
   - Handle custom commands split across Marko AST nodes.
-  - Validate nested image/state interactions and image size limits.
+
+  Images:
+  - Validate nested image/style-state interactions.
+  - Strengthen image dimension and decoded-size limits.

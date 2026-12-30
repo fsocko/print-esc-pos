@@ -18,7 +18,7 @@ from marko import Markdown
 from marko.ext.gfm import GFM
 
 PRINTER_CHAR_WIDTH  = printer_utils.PRINTER_CHAR_WIDTH
-DEBUG_AST           = True
+DEBUG_AST           = False
 TABLE_BORDERS       = True
 
 # ---------------------------
@@ -139,7 +139,12 @@ class EscPosPrinter:
         send_raw(self.printer, data)
 
     def size(self, w=1, h=1):
-        self.printer.set(width=w, height=h)
+        if not (1 <= w <= 8 and 1 <= h <= 8):
+            raise ValueError("Size must be between 1x1 and 8x8")
+        size_byte = ((w - 1) << 4) | (h - 1)
+        self.printer._raw(
+            bytes([0x1D, 0x21, size_byte])
+        )
 
     def hr(self):
         self.raw_line("-" * PRINTER_CHAR_WIDTH)
@@ -302,13 +307,13 @@ class AstPrinter:
             if t == "RawText":
                 segments.append((ftfy.fix_text(n.children), b, i))
 
-            elif t == "Strong":
-                for c in n.children:
-                    walk(c, True, i)
+            elif t in ("Strong", "StrongEmphasis"):
+                    for child in node.children:
+                        self._node(child)
 
             elif t == "Emphasis":
-                for c in n.children:
-                    walk(c, b, True)
+                for child in node.children:
+                    self._node(child)
 
             elif t == "CodeSpan":
                 segments.append((f"[{n.children}]", b, i))
@@ -376,8 +381,8 @@ class AstPrinter:
                 self.p.write(continuation)
 
             for txt, b, it in line:
-                self.p.set_style(b, it)
-                self.p.write(txt)
+                with self.styles.apply(bold=b):
+                    self.p.write(txt)
 
             self.p.newline()
 
@@ -423,8 +428,8 @@ class AstPrinter:
             line.append((" " * pad_right, False, False))
 
         for txt, b, i in line:
-            self.p.set_style(b, i)
-            self.p.write(txt)
+            with self.styles.apply(bold=b):
+                self.p.write(txt)
 
     # ---------------------------
     # Node traversal
@@ -446,7 +451,7 @@ class AstPrinter:
         elif t == "BlankLine":
             self.p.newline()
 
-        elif t == "Strong":
+        elif t in ("Strong", "StrongEmphasis"):
             prev = self.bold
             self.bold = True
             for c in node.children:
@@ -499,36 +504,37 @@ class AstPrinter:
 
             if level == 1:
                 self.p.hr()
-                self.p.set_align("center")
-                self.p.bold(True)
-                self.p.size(2, 2)
-                self.p.wrapped_text(text.upper())
+                
+                with self.styles.apply(
+                    align="center",
+                    bold=True,
+                    width=2,
+                    height=2
+                ):
+                    self.p.wrapped_text(text.upper())
                 self.p.hr()
 
             elif level == 2:
                 self.p.newline(2)
-                self.p.bold(True)
-                self.p.size(2, 1)
-                self.p.wrapped_text(text.upper())
+                with self.styles.apply(
+                    bold=True,
+                    width=2,
+                    height=1
+                ):
+                    self.p.wrapped_text(text.upper())
+
                 self.p.hr()
 
             elif level == 3:
-                self.p.bold(True)
-                self.p.size(1, 1)
-                self.p.wrapped_text(text)
-
+                with self.styles.apply(bold=True,width=1,height=1):
+                    self.p.wrapped_text(text)
             elif level == 4:
                 self.p.wrapped_text(f"# {text}")
-
             elif level == 5:
                 self.p.wrapped_text(f"- {text}")
-
             elif level == 6:
-                self.p.wrapped_text(f"  {text}")
+                self.p.wrapped_text(f" {text}")
 
-            self.p.size(1, 1)
-            self.p.bold(False)
-            self.p.set_align("left")
             self.p.newline()
 
         elif t == "FencedCode":
@@ -887,6 +893,8 @@ class AstPrinter:
                 kwargs["height_mm"] = float(o.split("=")[1])
             elif o.startswith("spacing="):
                 kwargs["spacing"] = int(o.split("=")[1])
+            elif o.startswith("rotate="):
+                kwargs["rotate"] = int(o.split("=", 1)[1])
 
         return img_paths, kwargs
     
