@@ -6,6 +6,7 @@ import ftfy
 import re
 from print_image import print_image_cmd
 from print_text import encode_and_send_line
+from markdown_commands import parse_commands, Text, Command
 
 from marko import Markdown
 from marko.ext.gfm import GFM
@@ -150,22 +151,15 @@ class AstPrinter:
     # Streaming text writer
     # ---------------------------
     def _write_text(self, text):
-        import re
-        from print_text import encode_and_send_line
+        nodes = parse_commands(text)
 
-        pattern = re.compile(r'\[(qrcode|barcode|underline|upside_down|invert):([^\]]*)\]')
-        pos = 0
+        for node in nodes:
+            if isinstance(node, Text):
+                encode_and_send_line(self.p.printer, node.value)
+                continue
 
-        for match in pattern.finditer(text):
-            start, end = match.span()
-
-            if start > pos:
-                segment = text[pos:start]
-                if segment:
-                    encode_and_send_line(self.p.printer, segment)
-
-            cmd = match.group(1)
-            content = match.group(2).strip()
+            cmd = node.name
+            content = node.argument.strip()
 
             if cmd == "qrcode":
                 if content:
@@ -175,37 +169,34 @@ class AstPrinter:
                 if content:
                     parts = content.split(":")
                     code = parts[0]
-                    code_type = parts[1].upper() if len(parts) > 1 else "EAN13"
+                    code_type = (
+                        parts[1].upper()
+                        if len(parts) > 1
+                        else "EAN13"
+                    )
                     self.p.barcode(code, code_type)
 
             elif cmd == "underline":
-                send_raw(self.p.printer, b'\x1b\x2d\x01')
-                if content:
-                    encode_and_send_line(self.p.printer, content)
-                send_raw(self.p.printer, b'\x1b\x2d\x00')
-                
-            elif cmd == "upside_down":
-                send_raw(self.p.printer, b'\x1b\x7b\x01')
+                send_raw(self.p.printer, b"\x1b\x2d\x01")
                 try:
-                    if content:
-                        encode_and_send_line(self.p.printer, content)
+                    self._render_command_children(node.children)
                 finally:
-                    send_raw(self.p.printer, b'\x1b\x7b\x00')
+                    send_raw(self.p.printer, b"\x1b\x2d\x00")
+
+            elif cmd == "upside_down":
+                send_raw(self.p.printer, b"\x1b\x7b\x01")
+                try:
+                    self._render_command_children(node.children)
+                finally:
+                    send_raw(self.p.printer, b"\x1b\x7b\x00")
 
             elif cmd == "invert":
                 self.p.printer.set(invert=True)
                 try:
-                    if content:
-                        encode_and_send_line(self.p.printer, content)
+                    self._render_command_children(node.children)
                 finally:
                     self.p.printer.set(invert=False)
-
-            pos = end
-
-        if pos < len(text):
-            tail = text[pos:]
-            if tail:
-                encode_and_send_line(self.p.printer, tail)
+ 
     # ---------------------------
     # Plain text extractor
     # ---------------------------
@@ -625,8 +616,14 @@ class AstPrinter:
                 self._node(c)
                 
         if DEBUG_AST:
-    
             print("NODE:", t)
+            
+    def _render_command_children(self, nodes):
+        for node in nodes:
+            if isinstance(node, Text):
+                encode_and_send_line(self.p.printer, node.value)
+            else:
+                self._write_text(f"[{node.name}:{node.argument}]")
 
     # ---------------------------
     # Table rendering
