@@ -45,22 +45,28 @@ codepage_candidates = [
 ]
 
 def encode_and_send_line(printer, text):
-    """
-    Sends one line using best-fit ESC/POS codepage.
-    This is the single source of truth for markdown
-    """
     text = ftfy.fix_text(text)
 
     for n, codec, _ in codepage_candidates:
         try:
-            printer._raw(b"\x1B\x74" + bytes([n]))
-            printer._raw(text.encode(codec))
-            return True
+            encoded = text.encode(codec)
         except UnicodeEncodeError:
             continue
 
-    # fallback
-    printer.text(text)
+        printer._raw(b"\x1b\x74" + bytes([n]) + encoded)
+        return True
+
+    encoded = text.encode("ascii", errors="replace")
+    
+    print(
+        f"WRITE: codec={codec}, "
+        f"length={len(encoded)}, "
+        f"text={text!r}",
+        file=sys.stderr,
+        flush=True
+    )
+    
+    printer._raw(b"\x1b\x74\x00" + encoded)
     return False
 
 def print_text_simple(cut=False):
@@ -96,7 +102,7 @@ def print_text_simple(cut=False):
 
     if cut:
         printer.cut()
-    printer.close()
+    printer_utils.reset_printer()
 
 def print_text_buffered(cut=False):
     printer_container = [get_printer(stream_mode=True)]
@@ -108,7 +114,7 @@ def print_text_buffered(cut=False):
             print_buffer(printer_container[0], buffer)
             buffer.clear()
             last_flush = time.time()
-            printer_container[0].close()
+            printer_utils.reset_printer(verbose=False)
             printer_container[0] = get_printer(stream_mode=True)
             spinner_print()
 
@@ -123,13 +129,13 @@ def print_text_buffered(cut=False):
         flush()
         if cut:
             printer_container[0].cut()
-        printer_container[0].close()
+        printer_utils.reset_printer()
         sys.exit(0)
 
     flush()
     if cut:
         printer_container[0].cut()
-    printer_container[0].close()
+    printer_utils.reset_printer()
 
 
 def main(args=None):

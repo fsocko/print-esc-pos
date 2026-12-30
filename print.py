@@ -101,33 +101,36 @@ def core_print(file=None, mode=None, cut=False, extra_args=None):
     No CLI behavior.
     Raises exceptions on error.
     """
+    try:
+        if extra_args is None:
+            extra_args = []
 
-    if extra_args is None:
-        extra_args = []
+        if not mode:
+            raise ValueError("Mode must be explicitly provided")
 
-    if not mode:
-        raise ValueError("Mode must be explicitly provided")
+        submodule_args = []
+        if file:
+            submodule_args.append(file)
+        submodule_args.extend(extra_args)
 
-    submodule_args = []
-    if file:
-        submodule_args.append(file)
-    submodule_args.extend(extra_args)
+        if mode == "text":
+            print_text.main(submodule_args)
+        elif mode == "markdown":
+            print_markdown.main(submodule_args)
+        elif mode == "image":
+            print_image.main(submodule_args)
+        elif mode == "image-tile":
+            print_image_tile.main(submodule_args)
+        elif mode == "raw":
+            print_raw.main(submodule_args)
+        else:
+            raise ValueError(f"Invalid mode: {mode}")
+        
+        if cut:
+            printer_utils.cut_paper()
+    finally:
+        printer_utils.reset_printer()
 
-    if mode == "text":
-        print_text.main(submodule_args)
-    elif mode == "markdown":
-        print_markdown.main(submodule_args)
-    elif mode == "image":
-        print_image.main(submodule_args)
-    elif mode == "image-tile":
-        print_image_tile.main(submodule_args)
-    elif mode == "raw":
-        print_raw.main(submodule_args)
-    else:
-        raise ValueError(f"Invalid mode: {mode}")
-
-    if cut:
-        printer_utils.cut_paper()
 
 def main_with_args(argv):
 

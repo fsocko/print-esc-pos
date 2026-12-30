@@ -803,12 +803,21 @@ class AstPrinter:
 # ---------------------------
 
 def render_markdown(md_text):
+    
+    print(
+        "MARKDOWN INPUT:",
+        repr(md_text[:300]),
+        "LENGTH:",
+        len(md_text),
+        file=sys.stderr
+    )
+
     printer = EscPosPrinter()
     renderer = AstPrinter(printer)
     md = Markdown(extensions=[GFM])
     ast = md.parse(md_text)
     renderer.render(ast)
-    printer.close()
+
 
 def main(args=None):
     import argparse

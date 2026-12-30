@@ -41,79 +41,63 @@ def _log(message, verbose, level="info"):
 
 
 def find_printer(verbose=True, stream_mode=False, force_refresh=False):
-    """
-    Returns cached printer or discovers it.
-    """
-
     global _PRINTER
 
-    if _PRINTER is not None and not force_refresh:
+    if force_refresh:
+        reset_printer(verbose=verbose)
+
+    if _PRINTER is not None:
         return _PRINTER
 
-    printer = _discover_printer(verbose=verbose, stream_mode=stream_mode)
+    printer = _discover_printer(
+        verbose=verbose,
+        stream_mode=stream_mode
+    )
 
     try:
-        printer._raw(b'\x1b\x40')  # ESC @ initialize
+        printer._raw(b'\x1b\x40')
         _log("Printer initialized.", verbose)
     except Exception as e:
-        raise PrinterError(f"Failed to initialize printer: {e}")
+        try:
+            printer.close()
+        except Exception:
+            pass
+        raise PrinterError(
+            f"Failed to initialize printer: {e}"
+        ) from e
 
     _PRINTER = printer
-    return _PRINTER
+    return printer
+
 
 def _discover_printer(verbose=True, stream_mode=False):
-    backend = usb.backend.libusb1.get_backend()
-    devices = usb.core.find(find_all=True, backend=backend)
+    try:
+        printer = Usb(
+            PRINTER_VENDOR_ID,
+            PRINTER_PRODUCT_ID,
+            interface=0
+        )
 
-    if devices is None:
-        raise PrinterError("No USB devices found.")
+        _log(
+            f"Printer opened: "
+            f"{hex(PRINTER_VENDOR_ID)}:"
+            f"{hex(PRINTER_PRODUCT_ID)}",
+            verbose
+        )
 
-    for device in devices:
-        try:
-            vendor_id = device.idVendor
-            product_id = device.idProduct
+        return printer
 
-            if vendor_id == PRINTER_VENDOR_ID and product_id == PRINTER_PRODUCT_ID:
-                _log(f"Printer found: {hex(vendor_id)}:{hex(product_id)}", verbose)
-
-                device.set_configuration()
-
-                for cfg in device:
-                    for intf in cfg:
-                        try:
-                            usb.util.claim_interface(device, intf.bInterfaceNumber)
-
-                            endpoint = usb.util.find_descriptor(
-                                intf,
-                                custom_match=lambda e:
-                                    usb.util.endpoint_direction(e.bEndpointAddress)
-                                    == usb.util.ENDPOINT_OUT
-                            )
-
-                            if endpoint:
-                                return Usb(
-                                    vendor_id,
-                                    product_id,
-                                    intf.bInterfaceNumber,
-                                    0,
-                                    backend=backend
-                                )
-
-                        except usb.core.USBError as e:
-                            _log(f"Could not claim interface {intf.bInterfaceNumber}: {e}", verbose)
-                            continue
-
-                raise PrinterError("Printer found but no valid OUT endpoint.")
-
-        except usb.core.USBError as e:
-            raise PrinterError(f"USB error while scanning devices: {e}")
-
-    raise PrinterError("No matching USB printer found.")
+    except usb.core.USBError as e:
+        raise PrinterError(
+            f"USB connection failed: {e}"
+        ) from e
+            
 
 def reset_formatting(printer=None):
     if printer is None:
         printer = find_printer()
     init_printer_state(printer)
+    
 
 def init_printer_state(printer):
     """
@@ -153,20 +137,21 @@ def send_raw(printer, data: bytes): #BROKEN!
 def reset_printer(verbose=True):
     global _PRINTER
 
-    if _PRINTER:
-        try:
-            _PRINTER.close()
-            _log("Printer connection closed.", verbose)
-        except Exception:
-            pass
-
+    printer = _PRINTER
     _PRINTER = None
+
+    if printer is not None:
+        try:
+            printer.close()
+            _log("Printer connection closed.", verbose)
+        except Exception as e:
+            _log(
+                f"Error closing printer: {e}",
+                verbose,
+                level="warning"
+            )
     
 def cut_paper(verbose=True):
-    try:
-        printer = find_printer(verbose=verbose)
-        printer.cut()
-        _log("Paper cut completed.", verbose)
-    except Exception as e:
-        reset_printer(verbose=verbose)
-        raise PrinterError(f"Failed to cut paper: {e}")
+    printer = find_printer(verbose=verbose)
+    printer.cut()
+    _log("Paper cut completed.", verbose)
