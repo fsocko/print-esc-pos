@@ -11,7 +11,7 @@ from marko import Markdown
 from marko.ext.gfm import GFM
 
 PRINTER_CHAR_WIDTH  = printer_utils.PRINTER_CHAR_WIDTH
-DEBUG_AST           = False
+DEBUG_AST           = True
 TABLE_BORDERS       = True
 
 # ---------------------------
@@ -225,7 +225,7 @@ class AstPrinter:
             t = n.__class__.__name__
 
             if t == "RawText":
-                segments.append((ftfy.fix_text(n.children), b, i))
+                self._write_text_preserving_newlines(node.children)
 
             elif t == "Strong":
                 for c in n.children:
@@ -248,6 +248,16 @@ class AstPrinter:
 
         walk(node, bold, italic)
         return segments
+
+    def _write_text_preserving_newlines(self, text):
+        parts = text.split("\n")
+
+        for i, part in enumerate(parts):
+            if i > 0:
+                self.p.newline(1)
+
+            if part:
+                self._write_text(part)
 
     # ---------------------------
     # Wrap segments
@@ -357,6 +367,9 @@ class AstPrinter:
 
         elif t == "LineBreak":
             self.p.newline()
+            
+        elif t == "BlankLine":
+            self.p.newline()
 
         elif t == "Strong":
             prev = self.bold
@@ -403,7 +416,7 @@ class AstPrinter:
                                 else:
                                     self.p.write(indent_prefix)
 
-                                self._write_text(segment)
+                                self._write_text_preserving_newlines(segment)
 
                         # ---- IMAGE ----
                         content = match.group(1).strip()
@@ -436,7 +449,7 @@ class AstPrinter:
                             else:
                                 self.p.write(indent_prefix)
 
-                            self._write_text(tail)
+                            self._write_text_preserving_newlines(tail)
 
                 else:
                     if first_line:
@@ -763,12 +776,25 @@ class AstPrinter:
 
     def _debug_node(self, node, depth=0):
         indent = "  " * depth
-        print(f"{indent}{node.__class__.__name__}")
-        for c in getattr(node, "children", []):
-            if hasattr(c, "__class__"):
-                self._debug_node(c, depth + 1)
-            else:
-                print(f"{indent}  {repr(c)}")
+        t = node.__class__.__name__
+
+        if isinstance(node, str):
+            print(f"{indent}STRING: {node!r}", file=sys.stderr)
+            return
+
+        children = getattr(node, "children", None)
+
+        if isinstance(children, str):
+            print(
+                f"{indent}{t}: {children!r}",
+                file=sys.stderr
+            )
+        else:
+            print(f"{indent}{t}", file=sys.stderr)
+
+            if isinstance(children, list):
+                for child in children:
+                    self._debug_node(child, depth + 1)
 
     def _parse_print_image(self, content):
         """
