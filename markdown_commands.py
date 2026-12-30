@@ -9,6 +9,12 @@ KNOWN_COMMANDS = {
     "underline",
     "qrcode",
     "barcode",
+    "underline2",
+    "font_b",
+    "size",
+    "center",
+    "right",
+    "print_image",
 }
 
 

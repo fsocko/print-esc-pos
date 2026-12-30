@@ -7,6 +7,8 @@ import re
 from print_image import print_image_cmd
 from print_text import encode_and_send_line
 from markdown_commands import parse_commands, Text, Command
+from markdown_styles import StyleManager
+from pathlib import Path
 
 from marko import Markdown
 from marko.ext.gfm import GFM
@@ -18,6 +20,10 @@ TABLE_BORDERS       = True
 # ---------------------------
 # Helpers
 # ---------------------------
+
+def load_help():
+    help_path = Path(__file__).resolve().parent / "help" / "markdown_help.md"
+    return help_path.read_text(encoding="utf-8")
 
 def is_number(text):
     return bool(re.match(r"^-?\d+(\.\d+)?$", text.strip()))
@@ -140,6 +146,7 @@ class EscPosPrinter:
 class AstPrinter:
     def __init__(self, printer):
         self.p = printer
+        self.styles = StyleManager(self.p.printer)
         self.bold = False
         self.italic = False
         
@@ -176,27 +183,51 @@ class AstPrinter:
                     )
                     self.p.barcode(code, code_type)
 
-            elif cmd == "underline":
-                send_raw(self.p.printer, b"\x1b\x2d\x01")
-                try:
-                    self._render_command_children(node.children)
-                finally:
-                    send_raw(self.p.printer, b"\x1b\x2d\x00")
-
+            
             elif cmd == "upside_down":
                 send_raw(self.p.printer, b"\x1b\x7b\x01")
                 try:
                     self._render_command_children(node.children)
                 finally:
                     send_raw(self.p.printer, b"\x1b\x7b\x00")
-
+                    
             elif cmd == "invert":
-                self.p.printer.set(invert=True)
-                try:
+                with self.styles.apply(invert=True):
                     self._render_command_children(node.children)
-                finally:
-                    self.p.printer.set(invert=False)
- 
+
+            elif cmd == "underline":
+                with self.styles.apply(underline=1):
+                    self._render_command_children(node.children)
+                    
+            elif cmd == "underline2":
+                with self.styles.apply(underline=2):
+                    self._render_command_children(node.children)
+
+            elif cmd == "font_b":
+                with self.styles.apply(font="b"):
+                    self._render_command_children(node.children)
+                    
+            elif cmd == "size":
+                dimensions, separator, body = node.argument.partition(":")
+
+                if not separator:
+                    raise ValueError(
+                        "Expected [size:WIDTHxHEIGHT:TEXT]"
+                    )
+
+                try:
+                    width, height = map(int, dimensions.split("x"))
+                except ValueError as e:
+                    raise ValueError(
+                        f"Invalid size: {dimensions}"
+                    ) from e
+
+                if not (1 <= width <= 8 and 1 <= height <= 8):
+                    raise ValueError("Size must be between 1x1 and 8x8")
+
+                with self.styles.apply(width=width, height=height):
+                    self._render_command_children(parse_commands(body))
+                        
     # ---------------------------
     # Plain text extractor
     # ---------------------------
@@ -225,7 +256,7 @@ class AstPrinter:
             t = n.__class__.__name__
 
             if t == "RawText":
-                self._write_text_preserving_newlines(node.children)
+                segments.append((ftfy.fix_text(n.children), b, i))
 
             elif t == "Strong":
                 for c in n.children:
@@ -855,44 +886,7 @@ def main(args=None):
     import argparse
     import os
 
-    qr_barcode_help = """
-    Special QR/Barcode Commands in Markdown:
-      
-        # Styles
-
-            [invert:TEXT]      : Print TEXT in reverse video
-                                 (white text on black background)
-            [upside_down:TEXT] : Print TEXT rotated 180 degrees
-            [underline:TEXT]   : Print TEXT underlined (1-dot)
-
-        # Special
-
-        [qrcode:TEXT]           : Print a QR code with TEXT
-        [barcode:CODE]          : Print a barcode with CODE (default EAN13)
-        [barcode:CODE:TYPE]     : Print a barcode with specific TYPE (EAN13, CODE128)
-
-
-        # Print Image
-
     
-        [print_image:<path> <options>]")
-        
-        Options (space-separated, optional):")
-          scale=<1-100>   - Scale image to a percentage of printer width")
-          width_mm=<num>  - Target physical width in millimeters")
-          height_mm=<num> - Target physical height in millimeters")
-          align=<left|center|right> - Alignment of the image")
-        
-        Example: [print_image:logo.png scale=80 align=center]
-        
-        Notes:
-          - The first argument is always the path to the image file.
-          - Options are optional and can be in any order."
-          - This command works inside Markdown text interpreted by print_markdown.
-
-
-    """
-
     parser = argparse.ArgumentParser(
         description="Print Markdown to ESC/POS printer.",
         formatter_class=argparse.RawTextHelpFormatter
@@ -904,7 +898,7 @@ def main(args=None):
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
 
     # Attach the extra QR/barcode help to the epilog
-    parser.epilog = qr_barcode_help
+    parser.epilog = load_help()
 
     parsed = parser.parse_args(args)
 
