@@ -211,22 +211,27 @@ class AstPrinter:
                 dimensions, separator, body = node.argument.partition(":")
 
                 if not separator:
-                    raise ValueError(
-                        "Expected [size:WIDTHxHEIGHT:TEXT]"
-                    )
-
+                    raise ValueError("Expected [size:WIDTHxHEIGHT:TEXT]")
                 try:
                     width, height = map(int, dimensions.split("x"))
                 except ValueError as e:
                     raise ValueError(
                         f"Invalid size: {dimensions}"
                     ) from e
-
+                    
                 if not (1 <= width <= 8 and 1 <= height <= 8):
                     raise ValueError("Size must be between 1x1 and 8x8")
 
                 with self.styles.apply(width=width, height=height):
                     self._render_command_children(parse_commands(body))
+                    
+                    
+            elif cmd in ("center", "right"):
+                self.p.newline()
+
+                with self.styles.apply(align=cmd):
+                    self._render_command_children(node.children)
+                    self.p.newline()
                         
     # ---------------------------
     # Plain text extractor
