@@ -153,8 +153,7 @@ class AstPrinter:
         import re
         from print_text import encode_and_send_line
 
-        pattern = re.compile(r'\[(qrcode|barcode|underline|invert):([^\]]*)\]')
-
+        pattern = re.compile(r'\[(qrcode|barcode|underline|upside_down|invert):([^\]]*)\]')
         pos = 0
 
         for match in pattern.finditer(text):
@@ -184,12 +183,22 @@ class AstPrinter:
                 if content:
                     encode_and_send_line(self.p.printer, content)
                 send_raw(self.p.printer, b'\x1b\x2d\x00')
+                
+            elif cmd == "upside_down":
+                send_raw(self.p.printer, b'\x1b\x7b\x01')
+                try:
+                    if content:
+                        encode_and_send_line(self.p.printer, content)
+                finally:
+                    send_raw(self.p.printer, b'\x1b\x7b\x00')
 
             elif cmd == "invert":
-                send_raw(self.p.printer, b'\x1b\x7b\x01')
-                if content:
-                    encode_and_send_line(self.p.printer, content)
-                send_raw(self.p.printer, b'\x1b\x7b\x00')
+                self.p.printer.set(invert=True)
+                try:
+                    if content:
+                        encode_and_send_line(self.p.printer, content)
+                finally:
+                    self.p.printer.set(invert=False)
 
             pos = end
 
@@ -854,8 +863,10 @@ def main(args=None):
       
         # Styles
 
-        [invert:TEXT]           : Print TEXT in inverted colors")
-        [underline:TEXT]        : Print TEXT underlined (1-dot)")
+            [invert:TEXT]      : Print TEXT in reverse video
+                                 (white text on black background)
+            [upside_down:TEXT] : Print TEXT rotated 180 degrees
+            [underline:TEXT]   : Print TEXT underlined (1-dot)
 
         # Special
 
