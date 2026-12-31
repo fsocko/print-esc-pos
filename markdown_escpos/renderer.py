@@ -19,6 +19,8 @@ from .commands import parse_commands, Text, Command
 from .styles import StyleManager
 from .tables import TableRenderer
 from .utils import is_number
+from .text_layout import TextLayout, TextRun
+
 
 PRINTER_CHAR_WIDTH  = printer_utils.PRINTER_CHAR_WIDTH
 DEBUG_AST           = True
@@ -201,6 +203,7 @@ class AstPrinter:
         self.debug_ast = DEBUG_AST
         self.tables = TableRenderer(self)
         self.styles = StyleManager(self.p.printer)
+        self.text_layout = TextLayout()
         self.bold = False
         self.italic = False
         
@@ -208,6 +211,139 @@ class AstPrinter:
         self.list_stack = []
         self.list_counters = []
 
+
+    def _collect_text_runs(self, node):
+        runs = []
+
+        def add_text(text, style):
+            if text:
+                runs.append(TextRun(text=text, **style))
+
+        def walk_commands(source, style):
+            for item in parse_commands(source):
+                if isinstance(item, Text):
+                    add_text(item.value, style)
+                    continue
+
+                name = item.name
+                updated = style.copy()
+
+                if name == "size":
+                    dimensions, separator, body = (
+                        item.argument.partition(":")
+                    )
+
+                    if not separator:
+                        raise ValueError(
+                            "Expected [size:WIDTHxHEIGHT:TEXT]"
+                        )
+
+                    try:
+                        width, height = map(
+                            int, dimensions.split("x")
+                        )
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"Invalid size: {dimensions}"
+                        ) from exc
+
+                    if not (
+                        1 <= width <= 8
+                        and 1 <= height <= 8
+                    ):
+                        raise ValueError(
+                            "Size must be between 1x1 and 8x8"
+                        )
+
+                    updated["width"] = width
+                    updated["height"] = height
+
+                    walk_commands(body, updated)
+
+                elif name == "font_b":
+                    updated["font"] = "b"
+                    walk_commands(item.argument, updated)
+
+                elif name == "invert":
+                    updated["invert"] = True
+                    walk_commands(item.argument, updated)
+
+                elif name == "underline":
+                    updated["underline"] = 1
+                    walk_commands(item.argument, updated)
+
+                elif name == "underline2":
+                    updated["underline"] = 2
+                    walk_commands(item.argument, updated)
+
+                else:
+                    raise ValueError(
+                        f"Block command [{name}:...] "
+                        "cannot appear inside a text paragraph"
+                    )
+
+        def walk_ast(n, style):
+            kind = n.__class__.__name__
+
+            if kind == "RawText":
+                walk_commands(ftfy.fix_text(n.children), style)
+
+            elif kind in ("Strong", "StrongEmphasis"):
+                updated = {**style, "bold": True}
+                for child in n.children:
+                    walk_ast(child, updated)
+
+            elif kind == "Emphasis":
+                updated = {**style, "font": "b"}
+                for child in n.children:
+                    walk_ast(child, updated)
+
+            elif kind == "CodeSpan":
+                add_text(f"[{n.children}]", style)
+
+            elif kind == "Link":
+                add_text(
+                    f"{self._capture_text(n)} ({n.dest})",
+                    style
+                )
+
+            elif kind == "LineBreak":
+                add_text("\n", style)
+
+            elif hasattr(n, "children"):
+                for child in n.children:
+                    walk_ast(child, style)
+
+        defaults = {
+            "font": "a",
+            "width": 1,
+            "height": 1,
+            "bold": False,
+            "invert": False,
+            "underline": 0,
+        }
+
+        walk_ast(node, defaults)
+        return runs
+
+    
+    def _print_wrapped_runs(self, runs):
+        lines = self.text_layout.wrap(runs)
+
+        for line in lines:
+            for run in line:
+                with self.styles.apply(
+                    font=run.font,
+                    bold=run.bold,
+                    width=run.width,
+                    height=run.height,
+                    invert=run.invert,
+                    underline=run.underline,
+                ):
+                    self.p.write(run.text)
+
+            self.p.newline()
+    
     # ---------------------------
     # Streaming text writer
     # ---------------------------
@@ -421,20 +557,39 @@ class AstPrinter:
     # ---------------------------
     # Correct Alignment
     # ---------------------------
-    def _render_wrapped_block(self, segments, prefix, continuation):
-        width = PRINTER_CHAR_WIDTH - len(prefix)
+    def _render_wrapped_block(self, runs, prefix, continuation):
+        layout = self.text_layout
 
-        wrapped = self._wrap_segments(segments, width)
+        prefix_units = len(prefix) * layout.FONT_UNITS["a"]
+        continuation_units = (
+            len(continuation) * layout.FONT_UNITS["a"]
+        )
 
-        for i, line in enumerate(wrapped):
-            if i == 0:
-                self.p.write(prefix)
-            else:
-                self.p.write(continuation)
+        reserved = max(prefix_units, continuation_units)
+        available = layout.MAX_UNITS - reserved
 
-            for txt, b, it in line:
-                with self.styles.apply(bold=b):
-                    self.p.write(txt)
+        if available <= 0:
+            raise ValueError(
+                "List indentation exceeds printer width"
+            )
+
+        lines = layout.wrap(runs, max_units=available)
+
+        for index, line in enumerate(lines):
+            self.p.write(
+                prefix if index == 0 else continuation
+            )
+
+            for run in line:
+                with self.styles.apply(
+                    font=run.font,
+                    bold=run.bold,
+                    width=run.width,
+                    height=run.height,
+                    invert=run.invert,
+                    underline=run.underline,
+                ):
+                    self.p.write(run.text)
 
             self.p.newline()
 
@@ -483,6 +638,40 @@ class AstPrinter:
             with self.styles.apply(bold=b):
                 self.p.write(txt)
 
+    def _render_heading_text(
+        self,
+        text,
+        font="a",
+        width=1,
+        height=1,
+        bold=False,
+        align="left",
+    ):
+        runs = [
+            TextRun(
+                text=text,
+                font=font,
+                width=width,
+                height=height,
+                bold=bold,
+            )
+        ]
+
+        lines = self.text_layout.wrap(runs)
+
+        with self.styles.apply(align=align):
+            for line in lines:
+                for run in line:
+                    with self.styles.apply(
+                        font=run.font,
+                        width=run.width,
+                        height=run.height,
+                        bold=run.bold,
+                    ):
+                        self.p.write(run.text)
+
+                self.p.newline()
+
     # ---------------------------
     # Node traversal
     # ---------------------------
@@ -519,36 +708,8 @@ class AstPrinter:
 
         # --- Blocks ---
         elif t == "Paragraph":
-            indent_prefix = " " * self.indent_level
-            first_line = True
-
-            for child in node.children:
-                ct = child.__class__.__name__
-
-                if ct == "RawText":
-                    text = child.children
-
-                    if text:
-                        if first_line:
-                            if indent_prefix:
-                                self.p.write(indent_prefix)
-                            first_line = False
-
-                        self._write_text_preserving_newlines(text)
-
-                elif ct == "LineBreak":
-                    self.p.newline()
-                    first_line = True
-
-                else:
-                    if first_line:
-                        if indent_prefix:
-                            self.p.write(indent_prefix)
-                        first_line = False
-
-                    self._node(child)
-
-            self.p.newline()
+            runs = self._collect_text_runs(node)
+            self._print_wrapped_runs(runs)
 
         elif t == "Heading":
             level = node.level
@@ -556,39 +717,51 @@ class AstPrinter:
 
             if level == 1:
                 self.p.hr()
-                
-                with self.styles.apply(
-                    align="center",
-                    bold=True,
+
+                self._render_heading_text(
+                    text.upper(),
+                    font="a",
                     width=2,
-                    height=2
-                ):
-                    self.p.wrapped_text(text.upper())
+                    height=2,
+                    bold=True,
+                    align="center",
+                )
+
                 self.p.hr()
 
             elif level == 2:
                 self.p.newline(2)
-                with self.styles.apply(
-                    bold=True,
+
+                self._render_heading_text(
+                    text.upper(),
+                    font="a",
                     width=2,
-                    height=1
-                ):
-                    self.p.wrapped_text(text.upper())
+                    height=1,
+                    bold=True,
+                )
 
                 self.p.hr()
 
             elif level == 3:
-                with self.styles.apply(bold=True,width=1,height=1):
-                    self.p.wrapped_text(text)
+                self._render_heading_text(
+                    text,
+                    font="a",
+                    width=1,
+                    height=1,
+                    bold=True,
+                )
+
             elif level == 4:
-                self.p.wrapped_text(f"# {text}")
+                self._render_heading_text(f"# {text}")
+
             elif level == 5:
-                self.p.wrapped_text(f"- {text}")
+                self._render_heading_text(f"- {text}")
+
             elif level == 6:
-                self.p.wrapped_text(f" {text}")
+                self._render_heading_text(f" {text}")
 
             self.p.newline()
-
+       
         elif t == "FencedCode":
             self.p.hr()
 
@@ -675,10 +848,10 @@ class AstPrinter:
                 ct = child.__class__.__name__
 
                 if ct == "Paragraph":
-                    segments = self._collect_segments(child)
+                    runs = self._collect_text_runs(child)
 
                     self._render_wrapped_block(
-                        segments,
+                        runs,
                         prefix if first_block else continuation,
                         continuation
                     )
