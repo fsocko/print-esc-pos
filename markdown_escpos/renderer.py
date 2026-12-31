@@ -6,20 +6,22 @@ import ftfy
 import re
 from print_image import print_image_cmd
 from print_text import encode_and_send_line
-from markdown_commands import parse_commands, Text, Command
-from markdown_styles import StyleManager
 from pathlib import Path
 import base64
 import binascii
 from io import BytesIO
 from PIL import Image
 from pyfiglet import Figlet
-
 from marko import Markdown
 from marko.ext.gfm import GFM
 
+from .commands import parse_commands, Text, Command
+from .styles import StyleManager
+from .tables import TableRenderer
+from .utils import is_number
+
 PRINTER_CHAR_WIDTH  = printer_utils.PRINTER_CHAR_WIDTH
-DEBUG_AST           = False
+DEBUG_AST           = True
 TABLE_BORDERS       = True
 
 # ---------------------------
@@ -27,11 +29,12 @@ TABLE_BORDERS       = True
 # ---------------------------
 
 def load_help():
-    help_path = Path(__file__).resolve().parent / "help" / "markdown_help.md"
+    help_path = (
+        Path(__file__).resolve().parent.parent
+        / "help"
+        / "markdown_help.md"
+    )
     return help_path.read_text(encoding="utf-8")
-
-def is_number(text):
-    return bool(re.match(r"^-?\d+(\.\d+)?$", text.strip()))
 
 def split_decimal(value):
     if "." in value:
@@ -194,6 +197,8 @@ class EscPosPrinter:
 
 class AstPrinter:
     def __init__(self, printer):
+        self.debug_ast = DEBUG_AST
+        self.tables = TableRenderer(self)
         self.p = printer
         self.styles = StyleManager(self.p.printer)
         self.bold = False
@@ -355,12 +360,12 @@ class AstPrinter:
                 segments.append((ftfy.fix_text(n.children), b, i))
 
             elif t in ("Strong", "StrongEmphasis"):
-                    for child in node.children:
-                        self._node(child)
+                for child in n.children:
+                    walk(child, True, i)
 
             elif t == "Emphasis":
-                for child in node.children:
-                    self._node(child)
+                for child in n.children:
+                    walk(child, b, True)
 
             elif t == "CodeSpan":
                 segments.append((f"[{n.children}]", b, i))
@@ -691,9 +696,8 @@ class AstPrinter:
                     first_block = False
 
 
-
         elif t in ("Table", "TableBlock"):
-            self._render_marko_table(node, borders=TABLE_BORDERS)
+            self.tables.render(node, borders=TABLE_BORDERS)
 
         elif hasattr(node, "children"):
             for c in node.children:
@@ -709,92 +713,7 @@ class AstPrinter:
             else:
                 self._write_text(f"[{node.name}:{node.argument}]")
 
-    # ---------------------------
-    # Table rendering
-    # ---------------------------
-
-    def _log_table(self, col_widths, alignments):
-        print("TABLE DEBUG")
-        print("Widths:", col_widths)
-        print("Align :", alignments)
     
-    def _render_marko_table(self, node, borders=TABLE_BORDERS, truncate_fallback=True):
-        header = []
-        body = []
-        alignments = getattr(node, "align", None)
-
-        # Extract rows
-        if hasattr(node, "header") and node.header:
-            header.append([c for c in node.header.children])
-
-        for row in getattr(node, "children", []):
-            if getattr(row, "is_header", False):
-                continue
-            body.append([c for c in row.children])
-
-        if not header and not body:
-            return
-
-        col_count = max(
-            max(len(r) for r in header) if header else 0,
-            max(len(r) for r in body) if body else 0
-        )
-
-        # Normalize alignments
-        norm_align = []
-        for i in range(col_count):
-            if alignments and i < len(alignments):
-                a = alignments[i]
-                norm_align.append(a if a in ("left", "center", "right") else None)
-            else:
-                norm_align.append(None)
-
-        # Compute column widths
-        col_widths = []
-        for col in range(col_count):
-            max_len = 0
-            for row in header + body:
-                if col >= len(row):
-                    continue
-                segs = self._collect_segments(row[col])
-                text = "".join(t for t, _, _ in segs)
-                max_len = max(max_len, len(text))
-            col_widths.append(min(max_len, 30))  # cap width
-
-        # Overflow handling
-        total_width = sum(col_widths) + (col_count - 1)  # only separators count
-
-        if total_width > PRINTER_CHAR_WIDTH:
-            if truncate_fallback:
-                scale = (PRINTER_CHAR_WIDTH - (col_count - 1)) / sum(col_widths)
-                col_widths = [max(5, int(w * scale)) for w in col_widths]
-            else:
-                return
-
-        # Border drawing
-        def draw_border():
-            if not borders:
-                return
-            for i, w in enumerate(col_widths):
-                self.p.write("-" * w)
-                if i < len(col_widths) - 1:
-                    self.p.write("+")
-            self.p.newline()
-
-        # Render table
-        draw_border()
-        if header:
-            self._render_row(header[0], col_widths, norm_align, borders)
-            draw_border()
-
-        for row in body:
-            self._render_row(row, col_widths, norm_align, borders)
-
-        draw_border()
-
-        if DEBUG_AST:
-            self._log_table(col_widths, norm_align)
-            
     def _print_image_restoring_state(self, image, kwargs):
         printer = self.p.printer
 
@@ -824,64 +743,6 @@ class AstPrinter:
 
             printer._raw(bytes([0x1B, 0x61, align_code]))
 
-
-
-    def _render_row(self, row_nodes, col_widths, alignments, borders):
-        col_count = len(col_widths)
-
-        wrapped_cols = []
-        max_lines = 0
-
-        # Wrap all columns
-        for col_idx in range(col_count):
-            if col_idx < len(row_nodes):
-                segments = self._collect_segments(row_nodes[col_idx])
-            else:
-                segments = []
-
-            wrapped = self._wrap_segments(segments, col_widths[col_idx])
-            wrapped_cols.append(wrapped)
-            max_lines = max(max_lines, len(wrapped))
-
-        # Normalize height
-        for col_idx in range(col_count):
-            while len(wrapped_cols[col_idx]) < max_lines:
-                wrapped_cols[col_idx].append([])
-
-        # Render lines
-        for line_idx in range(max_lines):
-            for col_idx in range(col_count):
-                segs = wrapped_cols[col_idx][line_idx]
-                width = col_widths[col_idx]
-
-                align_mode = alignments[col_idx]
-
-                # Auto-align numbers ONLY if no explicit alignment
-                cell_text = "".join(t for t, _, _ in segs).strip()
-                if align_mode is None:
-                    align_mode = "right" if is_number(cell_text) else "left"
-
-                # CONTENT (exact width, no extra padding)
-                text = "".join(t for t, _, _ in segs)
-                text = ftfy.fix_text(text)
-
-                if len(text) > width:
-                    text = text[:width]
-
-                if align_mode == "right":
-                    text = text.rjust(width)
-                elif align_mode == "center":
-                    text = text.center(width)
-                else:
-                    text = text.ljust(width)
-
-                self.p.write(text)
-
-                # Internal separator
-                if col_idx < col_count - 1:
-                    self.p.write("|")
-
-            self.p.newline()
 
     # ---------------------------
     # Render entry

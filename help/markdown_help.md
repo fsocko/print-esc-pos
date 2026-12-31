@@ -10,7 +10,7 @@ STANDARD MARKDOWN
   Lists                 Ordered and unordered
   Tables                GitHub-flavored Markdown
   Links                 Text and URL
-  Code blocks           Fenced code
+  Code blocks           Fenced code (All code must be tab indented)
   Horizontal rules      ---
   Paragraphs            Source line breaks and blank lines preserved
 

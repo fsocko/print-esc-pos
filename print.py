@@ -6,8 +6,9 @@ import print_text
 import print_image
 import print_raw
 import printer_utils
-import print_markdown
 import print_image_tile
+from markdown_escpos import renderer as print_markdown
+
 
 def is_image_file(path: str) -> bool:
     ext = path.lower().rsplit(".", 1)[-1]
@@ -84,7 +85,7 @@ def show_all_help():
 
     print("\n=== print markdown options ===")
     try:
-        print_markdown.main(["-h"])
+        renderer.main(["-h"])
     except SystemExit:
         pass
 
