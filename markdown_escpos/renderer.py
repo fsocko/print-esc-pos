@@ -197,9 +197,9 @@ class EscPosPrinter:
 
 class AstPrinter:
     def __init__(self, printer):
+        self.p = printer
         self.debug_ast = DEBUG_AST
         self.tables = TableRenderer(self)
-        self.p = printer
         self.styles = StyleManager(self.p.printer)
         self.bold = False
         self.italic = False
